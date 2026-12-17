@@ -7341,11 +7341,14 @@ dependencies = [
 name = "xodus-service"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "chrono",
  "console-subscriber",
+ "p256 0.13.2",
  "quick-xml 0.42.0",
  "reqwest 0.13.5",
  "serde_json",
+ "sha2 0.11.1",
  "tokio",
  "tokio-util",
  "tracing",

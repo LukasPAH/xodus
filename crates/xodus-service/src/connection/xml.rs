@@ -2,7 +2,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use xodus::models::live::ExchangeUserTokenOutcome;
 use xodus::models::secrets::Token;
 use xodus::models::soap;
-use xodus::models::xgameruntime::xuser::{MSATokenRequest, MSATokenResponse};
+use xodus::models::xgameruntime::xuser::{
+    MSATokenRequest, MSATokenResponse, TokenAndSignatureRequest,
+};
 use xodus::proto::xodus::XodusMessageType;
 
 use crate::XML_MAGIC;
@@ -142,6 +144,27 @@ pub async fn parse_message(
                     Ok(payload.as_bytes().to_vec())
                 }
                 _ => todo!("Error handling sill sucks"),
+            }
+        }
+        XodusMessageType::TokenAndSignatureRequest => {
+            let string_buf = std::str::from_utf8(&buffer)?.trim_end_matches('\0');
+            let req = quick_xml::de::from_str::<TokenAndSignatureRequest>(string_buf)?;
+            let (title_id, relying_party) = (req.title_id, req.relying_party.clone());
+            let client = context.client.clone();
+            let tokens = context.tokens().clone();
+            match crate::title_auth::token_and_signature(
+                &mut context.title_sessions,
+                &client,
+                &tokens,
+                req,
+            )
+            .await
+            {
+                Ok(response) => Ok(quick_xml::se::to_string(&response)?.into_bytes()),
+                Err(err) => {
+                    tracing::warn!("No title token for title {title_id}, {relying_party}: {err}");
+                    Ok(Vec::new())
+                }
             }
         }
         _ => Err("Unimplemented".into()),

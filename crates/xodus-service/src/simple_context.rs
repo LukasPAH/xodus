@@ -5,9 +5,12 @@ use std::sync::Arc;
 use xodus::models::secrets::LegacyToken;
 use xodus::tokens::TokenManager;
 
+use crate::title_auth::TitleSessions;
+
 pub struct SimpleContext {
     pub client: reqwest::Client,
     pub device_token: Option<LegacyToken>,
+    pub title_sessions: TitleSessions,
     tokens: Arc<TokenManager>,
 }
 
@@ -22,6 +25,7 @@ impl SimpleContext {
         Self {
             client,
             device_token: Some(device_token),
+            title_sessions: TitleSessions::default(),
             tokens,
         }
     }

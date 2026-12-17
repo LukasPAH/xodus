@@ -11,6 +11,7 @@ use xodus::tokens::TokenManager;
 
 mod connection;
 mod simple_context;
+mod title_auth;
 mod utils;
 
 const XML_MAGIC: u32 = 0x58445358;

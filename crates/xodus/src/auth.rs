@@ -103,11 +103,15 @@ pub async fn do_sisu(
         )
         .await?;
 
-    let Token::Compact(ms_device_token) = device_token_resp.into() else {
-        return Err(Box::new(std::io::Error::new(
-            std::io::ErrorKind::BrokenPipe,
-            "error",
-        )));
+    let ms_device_token = match device_token_resp.into() {
+        Token::Compact(t) => t,
+        Token::DelegatedCompact(t) => format!("d={t}"),
+        Token::Legacy(_) => {
+            return Err(Box::new(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "Live issued a legacy device ticket",
+            )));
+        }
     };
 
     let user_token = crate::api::live::exchange_user_token(
@@ -185,8 +189,7 @@ pub async fn do_sisu(
         .await?;
     let resp = auth
         .sisu_authorize_rps(&user_token, &data.token, None)
-        .await
-        .expect("ok");
+        .await?;
     Ok((auth, resp, data))
 }
 
