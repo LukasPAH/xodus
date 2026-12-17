@@ -8,6 +8,8 @@ use xodus::proto::xodus::XodusMessageType;
 use crate::XML_MAGIC;
 use crate::simple_context::SimpleContext;
 
+const PASSPORT_TB: &str = "http://Passport.NET/tb";
+
 pub async fn handle(
     socket: &mut tokio::net::UnixStream,
     context: &mut SimpleContext,
@@ -46,7 +48,7 @@ pub async fn parse_message(
             tracing::debug!("String buffer: {string_buf:?}");
             let req = quick_xml::de::from_str::<MSATokenRequest>(string_buf)?;
             let Token::Legacy(token) = context.tokens().get_user_sts_token()? else {
-                return Ok(vec![]);
+                return Err("Stored user STS token is not a legacy token".into());
             };
             let scope = if req.msa_full_trust {
                 "service::user.auth.xboxlive.com::MBI_SSL"
@@ -86,16 +88,28 @@ pub async fn parse_message(
                         format!("scope={scope}&api-version=2.0&clientid={}", req.client_id),
                         Some(soap::PolicyReference::token_broker()),
                     ),
-                    ("http://Passport.NET/tb".to_string(), None),
+                    (PASSPORT_TB.to_string(), None),
                 ],
             )
             .await?;
 
             match user_token {
                 ExchangeUserTokenOutcome::Issued(
-                    soap::BodyContent::RequestSecurityTokenResponseCollection(mut collection),
+                    soap::BodyContent::RequestSecurityTokenResponseCollection(collection),
                 ) => {
-                    if let Some(sts) = collection.security_tokens.pop() {
+                    let mut tokens = collection.security_tokens;
+                    for token in &tokens {
+                        tracing::debug!(
+                            "Live issued a {} token for {}",
+                            token.token_type,
+                            token.applies_to.endpoint_reference.address
+                        );
+                    }
+                    let sts_index = tokens
+                        .iter()
+                        .position(|t| t.applies_to.endpoint_reference.address == PASSPORT_TB)
+                        .or_else(|| tokens.len().checked_sub(1));
+                    if let Some(sts) = sts_index.map(|i| tokens.remove(i)) {
                         let address = sts.applies_to.endpoint_reference.address.clone();
                         let sts: Token = sts.into();
                         let address = if let Token::Legacy(legacy) = &sts {
@@ -107,11 +121,14 @@ pub async fn parse_message(
                             tracing::warn!("Failed to persist refreshed STS token: {err}");
                         }
                     }
-                    let token = collection.security_tokens.remove(0);
+                    let Some(token) = tokens.into_iter().next() else {
+                        return Err("Live issued no user token".into());
+                    };
                     let expiry = chrono::DateTime::parse_from_rfc3339(&token.lifetime.expires)?;
-                    let token: Token = token.into();
-                    let Token::Compact(user_token) = token else {
-                        return Ok(vec![]);
+                    let user_token = match Token::from(token) {
+                        Token::Compact(t) => t,
+                        Token::DelegatedCompact(t) => format!("d={t}"),
+                        Token::Legacy(_) => return Err("Live issued a legacy user token".into()),
                     };
                     let payload = MSATokenResponse {
                         token: user_token,
